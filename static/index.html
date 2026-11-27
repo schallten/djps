@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    background: #f4f4f4;
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    padding-top: 40px;
+  }
+  .card {
+    background: #fff;
+    padding: 24px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.1);
+    width: 420px;
+  }
+  h1 {
+    font-size: 20px;
+    margin: 0 0 20px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 4px;
+    color: #555;
+  }
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: monospace;
+    font-size: 13px;
+    padding: 8px;
+    margin-bottom: 14px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+  }
+  button {
+    width: 100%;
+    padding: 10px;
+    background: #2d6cdf;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-bottom: 20px;
+  }
+  button:hover {
+    background: #245bb5;
+  }
+  .value {
+    padding: 8px;
+    margin-bottom: 14px;
+    background: #f7f7f7;
+    border-radius: 4px;
+    font-size: 13px;
+    word-break: break-all;
+  }
+  pre {
+    background: #eee;
+    padding: 10px;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    min-height: 20px;
+    max-height: 240px;
+    overflow: auto;
+    margin: 0 0 14px;
+  }
+  .ok { color: #1a7f37; }
+  .bad { color: #c0392b; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Jobs</h1>
+
+  <label for="jobjson">JSON input</label>
+  <textarea id="jobjson" rows="8">{
+  "type": "prime_calculation",
+  "payload": { "start": 1, "end": 1000000 },
+  "priority": 2
+}</textarea>
+
+  <button id="send">Submit Job</button>
+
+  <label>Job ID</label>
+  <div class="value" id="jobid">-</div>
+
+  <label>Job status</label>
+  <div class="value" id="jobstatus">-</div>
+
+  <label>Execution results</label>
+  <pre id="result">-</pre>
+
+  <label>Worker status</label>
+  <div class="value" id="worker">-</div>
+</div>
+
+<script>
+  function set(id, text, cls) {
+    var el = document.getElementById(id);
+    el.textContent = text;
+    el.className = cls || 'value';
+  }
+
+  function refreshWorker() {
+    fetch('/api/workers')
+      .then(function (r) { return r.json(); })
+      .then(function (w) {
+        set('worker', w.status + '  (queued ' + w.queued + ', running ' + w.running + ', done ' + w.done + ', failed ' + w.failed + ')');
+      })
+      .catch(function (err) { set('worker', 'error: ' + err, 'value bad'); });
+  }
+
+  setInterval(refreshWorker, 1000);
+  refreshWorker();
+
+  function poll(id) {
+    fetch('/api/jobs/' + id)
+      .then(function (r) { return r.json(); })
+      .then(function (job) {
+        if (job.error) {
+          set('jobstatus', job.error, 'value bad');
+          return;
+        }
+        set('jobid', job.id);
+        set('jobstatus', job.status, job.status === 'done' ? 'value ok' : 'value');
+        document.getElementById('result').textContent = JSON.stringify(job.result);
+        if (job.status === 'queued' || job.status === 'running') {
+          setTimeout(function () { poll(id); }, 500);
+        }
+      })
+      .catch(function (err) { set('jobstatus', 'error: ' + err, 'value bad'); });
+  }
+
+  document.getElementById('send').addEventListener('click', function () {
+    var data;
+    try {
+      data = JSON.parse(document.getElementById('jobjson').value);
+    } catch (e) {
+      set('jobstatus', 'invalid json: ' + e.message, 'value bad');
+      return;
+    }
+
+    fetch('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.error) {
+          set('jobstatus', res.error, 'value bad');
+          return;
+        }
+        set('jobid', res.id);
+        set('jobstatus', res.status, 'value');
+        set('result', '-');
+        poll(res.id);
+      })
+      .catch(function (err) { set('jobstatus', 'error: ' + err, 'value bad'); });
+  });
+</script>
+</body>
+</html>
